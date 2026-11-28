@@ -67,6 +67,7 @@ class TorikagoControllerEndpointTest < Minitest::Test
   # Capture at the process boundary: Ruby::Box has its own stderr objects.
   def endpoint_warning(script)
     stdout, stderr, status = Open3.capture3(
+      { "RUBYOPT" => nil, "BUNDLER_SETUP" => nil, "BUNDLE_GEMFILE" => nil },
       RbConfig.ruby, "-I", File.expand_path("../../lib", __dir__),
       "-rtorikago", "-e", script
     )
