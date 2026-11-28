@@ -2,6 +2,6 @@ source "https://rubygems.org"
 
 gemspec
 
-gem "rake", "13.4.2"
+gem "rake"
 gem "minitest"
 gem "steep", require: false

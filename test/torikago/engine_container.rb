@@ -867,33 +867,47 @@ class TorikagoEngineContainerTest < Minitest::Test
     end
   end
 
-  def test_invoke_resolves_exact_installed_gem_require_paths_after_a_different_version_is_active
-    skip("requires rake 13.3.1 and 13.4.2") unless installed_gem?("rake", "= 13.3.1") && installed_gem?("rake", "= 13.4.2")
-
+  def test_resolves_exact_installed_gem_require_paths_after_a_different_version_is_active
     Dir.mktmpdir("torikago-engine-container") do |module_root|
-      File.write(
-        File.join(module_root, "Gemfile"),
-        <<~RUBY
-          source "https://rubygems.org"
+      specifications = File.join(module_root, "specifications")
+      FileUtils.mkdir_p(specifications)
+      %w[1.0.0 2.0.0].each do |version|
+        spec = Gem::Specification.new do |gem|
+          gem.name = "versioned_formatter"
+          gem.version = version
+        end
+        File.write(File.join(specifications, spec.spec_name), spec.to_ruby)
+        FileUtils.mkdir_p(File.join(module_root, "gems", spec.full_name, "lib"))
+      end
 
-          gem "rake", "= 13.3.1"
+      gemfile = File.join(module_root, "Gemfile")
+      File.write(gemfile, <<~RUBY)
+        source "https://rubygems.org"
+
+        gem "versioned_formatter", "= 1.0.0"
+      RUBY
+
+      # Isolate RubyGems paths and activation from the test runner's bundle.
+      stdout, stderr, status = Open3.capture3(
+        { "RUBYOPT" => nil, "BUNDLER_SETUP" => nil, "BUNDLE_GEMFILE" => nil },
+        RbConfig.ruby, "-I", File.expand_path("../../lib", __dir__), "-rtorikago", "-e", <<~'RUBY', module_root
+          module_root = ARGV.fetch(0)
+          Gem.use_paths(module_root)
+          gem "versioned_formatter", "= 2.0.0"
+
+          container = Torikago::EngineContainer.new(name: :foo, module_root: module_root, gemfile: "Gemfile")
+          dependencies = container.send(:load_gemfile_dependencies, Pathname(module_root).join("Gemfile"))
+          dependency = dependencies.fetch(0)
+          puts dependency.fetch(:name), dependency.fetch(:requirement), dependency.fetch(:require_paths)
         RUBY
       )
 
-      Kernel.send(:gem, "rake", "= 13.4.2")
-      require "rake"
-
-      container = Torikago::EngineContainer.new(
-        name: :foo,
-        module_root: module_root,
-        gemfile: "Gemfile"
-      )
-
-      dependencies = container.send(:load_gemfile_dependencies, Pathname(File.join(module_root, "Gemfile")))
-
-      assert_equal "rake", dependencies.fetch(0).fetch(:name)
-      assert_equal "= 13.3.1", dependencies.fetch(0).fetch(:requirement)
-      assert_match(%r{/rake-13\.3\.1/lib\z}, dependencies.fetch(0).fetch(:require_paths).first)
+      assert_predicate status, :success?, stderr
+      assert_equal [
+        "versioned_formatter",
+        "= 1.0.0",
+        File.join(module_root, "gems/versioned_formatter-1.0.0/lib")
+      ], stdout.lines(chomp: true)
     end
   end
 
@@ -1323,21 +1337,5 @@ class TorikagoEngineContainerTest < Minitest::Test
 
     assert_predicate status, :success?, stderr
     assert_equal "ok\n", stdout
-  end
-
-  def installed_gem?(name, requirement)
-    return true unless installed_specs_for(name, requirement).empty?
-
-    gem_requirement = Gem::Requirement.new(requirement)
-    Gem::Specification.dirs.any? do |specification_dir|
-      Dir[File.join(specification_dir, "#{name}-*.gemspec")].any? do |gemspec_path|
-        spec = Gem::Specification.load(gemspec_path)
-        spec && spec.name == name && gem_requirement.satisfied_by?(spec.version)
-      end
-    end
-  end
-
-  def installed_specs_for(name, requirement)
-    Gem::Specification.find_all_by_name(name, requirement)
   end
 end

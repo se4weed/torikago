@@ -67,9 +67,9 @@ PLATFORMS
 
 DEPENDENCIES
   minitest
-  rake (= 13.4.2)
+  rake
   steep
   torikago!
 
 BUNDLED WITH
-  4.1.0.dev
+  4.0.10
